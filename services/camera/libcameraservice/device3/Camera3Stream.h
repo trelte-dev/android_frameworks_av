@@ -19,6 +19,7 @@
 
 #include <gui/Surface.h>
 #include <utils/RefBase.h>
+#include <utils/String8.h>
 #include <utils/String16.h>
 #include <utils/List.h>
 
@@ -137,10 +138,6 @@ class Camera3Stream :
     static Camera3Stream*       cast(camera_stream *stream);
     static const Camera3Stream* cast(const camera_stream *stream);
 
-    // Queue corresponding HDR metadata to given native window.
-    static void queueHDRMetadata(buffer_handle_t buffer, sp<ANativeWindow>& anw,
-            int64_t dynamicRangeProfile);
-
     /**
      * Get the stream's ID
      */
@@ -162,25 +159,20 @@ class Camera3Stream :
     /**
      * Get the stream's dimensions and format
      */
-    uint32_t           getWidth() const;
-    uint32_t           getHeight() const;
-    int                getFormat() const;
-    android_dataspace  getDataSpace() const;
-    int32_t            getColorSpace() const;
-    uint64_t           getUsage() const;
-    void               setUsage(uint64_t usage);
-    void               setFormatOverride(bool formatOverridden);
-    bool               isFormatOverridden() const;
-    int                getOriginalFormat() const;
-    int64_t            getDynamicRangeProfile() const;
-    void               setDataSpaceOverride(bool dataSpaceOverridden);
-    bool               isDataSpaceOverridden() const;
-    android_dataspace  getOriginalDataSpace() const;
-    int                getMaxHalBuffers() const;
-    const std::string& physicalCameraId() const;
-    int64_t            getStreamUseCase() const;
-    int                getTimestampBase() const;
-    bool               isDeviceTimeBaseRealtime() const;
+    uint32_t          getWidth() const;
+    uint32_t          getHeight() const;
+    int               getFormat() const;
+    android_dataspace getDataSpace() const;
+    uint64_t          getUsage() const;
+    void              setUsage(uint64_t usage);
+    void              setFormatOverride(bool formatOverriden);
+    bool              isFormatOverridden() const;
+    int               getOriginalFormat() const;
+    void              setDataSpaceOverride(bool dataSpaceOverriden);
+    bool              isDataSpaceOverridden() const;
+    android_dataspace getOriginalDataSpace() const;
+    int               getMaxHalBuffers() const;
+    const String8&    physicalCameraId() const;
 
     void              setOfflineProcessingSupport(bool) override;
     bool              getOfflineProcessingSupport() const override;
@@ -343,6 +335,12 @@ class Camera3Stream :
             const std::vector<size_t>& surface_ids = std::vector<size_t>());
 
     /**
+     * Similar to getBuffer() except this method fills multiple buffers.
+     */
+    status_t         getBuffers(std::vector<OutstandingBuffer>* buffers,
+            nsecs_t waitBufferTimeout);
+
+    /**
      * Return a buffer to the stream after use by the HAL.
      *
      * Multiple surfaces could share the same HAL stream, but a request may
@@ -354,7 +352,7 @@ class Camera3Stream :
      * For bidirectional streams, this method applies to the output-side buffers
      */
     status_t         returnBuffer(const camera_stream_buffer &buffer,
-            nsecs_t timestamp, nsecs_t readoutTimestamp, bool timestampIncreasing,
+            nsecs_t timestamp, bool timestampIncreasing,
             const std::vector<size_t>& surface_ids = std::vector<size_t>(),
             uint64_t frameNumber = 0, int32_t transform = -1);
 
@@ -406,11 +404,6 @@ class Camera3Stream :
      * Set the status tracker to notify about idle transitions
      */
     virtual status_t setStatusTracker(sp<StatusTracker> statusTracker);
-
-    /**
-     * Toggle the state of hal buffer manager
-     */
-    virtual void setHalBufferManager(bool /*enabled*/) {/* No-op */ }
 
     /**
      * Disconnect stream from its non-HAL endpoint. After this,
@@ -485,7 +478,7 @@ class Camera3Stream :
      */
     const int mSetId;
 
-    const std::string mName;
+    const String8 mName;
     // Zero for formats with fixed buffer size for given dimensions.
     const size_t mMaxSize;
 
@@ -505,11 +498,9 @@ class Camera3Stream :
     Camera3Stream(int id, camera_stream_type type,
             uint32_t width, uint32_t height, size_t maxSize, int format,
             android_dataspace dataSpace, camera_stream_rotation_t rotation,
-            const std::string& physicalCameraId,
+            const String8& physicalCameraId,
             const std::unordered_set<int32_t> &sensorPixelModesUsed,
-            int setId, bool isMultiResolution, int64_t dynamicRangeProfile,
-            int64_t streamUseCase, bool deviceTimeBaseIsRealtime, int timestampBase,
-            int32_t colorSpace);
+            int setId, bool isMultiResolution);
 
     wp<Camera3StreamBufferFreedListener> mBufferFreedListener;
 
@@ -526,8 +517,10 @@ class Camera3Stream :
     virtual status_t getBufferLocked(camera_stream_buffer *buffer,
             const std::vector<size_t>& surface_ids = std::vector<size_t>());
     virtual status_t returnBufferLocked(const camera_stream_buffer &buffer,
-            nsecs_t timestamp, nsecs_t readoutTimestamp, int32_t transform,
+            nsecs_t timestamp, int32_t transform,
             const std::vector<size_t>& surface_ids = std::vector<size_t>());
+
+    virtual status_t getBuffersLocked(std::vector<OutstandingBuffer>*);
 
     virtual status_t getInputBufferLocked(camera_stream_buffer *buffer, Size* size);
 
@@ -556,10 +549,6 @@ class Camera3Stream :
     // Get handout input buffer count.
     virtual size_t   getHandoutInputBufferCountLocked() = 0;
 
-    // Get cached output buffer count.
-    virtual size_t   getCachedOutputBufferCountLocked() const = 0;
-    virtual size_t   getMaxCachedOutputBuffersLocked() const = 0;
-
     // Get the usage flags for the other endpoint, or return
     // INVALID_OPERATION if they cannot be obtained.
     virtual status_t getEndpointUsage(uint64_t *usage) const = 0;
@@ -578,8 +567,6 @@ class Camera3Stream :
 
     uint64_t mUsage;
 
-    Condition mOutputBufferReturnedSignal;
-
   private:
     // Previously configured stream properties (post HAL override)
     uint64_t mOldUsage;
@@ -587,6 +574,7 @@ class Camera3Stream :
     int mOldFormat;
     android_dataspace mOldDataSpace;
 
+    Condition mOutputBufferReturnedSignal;
     Condition mInputBufferReturnedSignal;
     static const nsecs_t kWaitForBufferDuration = 3000000000LL; // 3000 ms
 
@@ -630,14 +618,11 @@ class Camera3Stream :
     bool mDataSpaceOverridden;
     const android_dataspace mOriginalDataSpace;
 
-    std::string mPhysicalCameraId;
+    String8 mPhysicalCameraId;
     nsecs_t mLastTimestamp;
 
     bool mIsMultiResolution = false;
     bool mSupportOfflineProcessing = false;
-
-    bool mDeviceTimeBaseIsRealtime;
-    int mTimestampBase;
 }; // class Camera3Stream
 
 }; // namespace camera3

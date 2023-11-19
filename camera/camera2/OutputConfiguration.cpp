@@ -21,14 +21,12 @@
 #include <utils/Log.h>
 
 #include <camera/camera2/OutputConfiguration.h>
-#include <camera/StringUtils.h>
 #include <binder/Parcel.h>
 #include <gui/view/Surface.h>
-#include <system/camera_metadata.h>
 #include <utils/String8.h>
 
-
 namespace android {
+
 
 const int OutputConfiguration::INVALID_ROTATION = -1;
 const int OutputConfiguration::INVALID_SET_ID = -1;
@@ -66,7 +64,7 @@ bool OutputConfiguration::isShared() const {
     return mIsShared;
 }
 
-std::string OutputConfiguration::getPhysicalCameraId() const {
+String16 OutputConfiguration::getPhysicalCameraId() const {
     return mPhysicalCameraId;
 }
 
@@ -78,30 +76,6 @@ const std::vector<int32_t> &OutputConfiguration::getSensorPixelModesUsed() const
     return mSensorPixelModesUsed;
 }
 
-int64_t OutputConfiguration::getDynamicRangeProfile() const {
-    return mDynamicRangeProfile;
-}
-
-int32_t OutputConfiguration::getColorSpace() const {
-    return mColorSpace;
-}
-
-int64_t OutputConfiguration::getStreamUseCase() const {
-    return mStreamUseCase;
-}
-
-int OutputConfiguration::getTimestampBase() const {
-    return mTimestampBase;
-}
-
-int OutputConfiguration::getMirrorMode() const {
-    return mMirrorMode;
-}
-
-bool OutputConfiguration::useReadoutTimestamp() const {
-    return mUseReadoutTimestamp;
-}
-
 OutputConfiguration::OutputConfiguration() :
         mRotation(INVALID_ROTATION),
         mSurfaceSetID(INVALID_SET_ID),
@@ -110,13 +84,7 @@ OutputConfiguration::OutputConfiguration() :
         mHeight(0),
         mIsDeferred(false),
         mIsShared(false),
-        mIsMultiResolution(false),
-        mDynamicRangeProfile(ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_STANDARD),
-        mColorSpace(ANDROID_REQUEST_AVAILABLE_COLOR_SPACE_PROFILES_MAP_UNSPECIFIED),
-        mStreamUseCase(ANDROID_SCALER_AVAILABLE_STREAM_USE_CASES_DEFAULT),
-        mTimestampBase(TIMESTAMP_BASE_DEFAULT),
-        mMirrorMode(MIRROR_MODE_AUTO),
-        mUseReadoutTimestamp(false) {
+        mIsMultiResolution(false) {
 }
 
 OutputConfiguration::OutputConfiguration(const android::Parcel& parcel) :
@@ -184,9 +152,7 @@ status_t OutputConfiguration::readFromParcel(const android::Parcel* parcel) {
         return err;
     }
 
-    String16 physicalCameraId;
-    parcel->readString16(&physicalCameraId);
-    mPhysicalCameraId = toStdString(physicalCameraId);
+    parcel->readString16(&mPhysicalCameraId);
 
     int isMultiResolution = 0;
     if ((err = parcel->readInt32(&isMultiResolution)) != OK) {
@@ -199,41 +165,6 @@ status_t OutputConfiguration::readFromParcel(const android::Parcel* parcel) {
         ALOGE("%s: Failed to read sensor pixel mode(s) from parcel", __FUNCTION__);
         return err;
     }
-    int64_t dynamicProfile;
-    if ((err = parcel->readInt64(&dynamicProfile)) != OK) {
-        ALOGE("%s: Failed to read surface dynamic range profile flag from parcel", __FUNCTION__);
-        return err;
-    }
-    int32_t colorSpace;
-    if ((err = parcel->readInt32(&colorSpace)) != OK) {
-        ALOGE("%s: Failed to read surface color space flag from parcel", __FUNCTION__);
-        return err;
-    }
-
-    int64_t streamUseCase = ANDROID_SCALER_AVAILABLE_STREAM_USE_CASES_DEFAULT;
-    if ((err = parcel->readInt64(&streamUseCase)) != OK) {
-        ALOGE("%s: Failed to read stream use case from parcel", __FUNCTION__);
-        return err;
-    }
-
-    int timestampBase = TIMESTAMP_BASE_DEFAULT;
-    if ((err = parcel->readInt32(&timestampBase)) != OK) {
-        ALOGE("%s: Failed to read timestamp base from parcel", __FUNCTION__);
-        return err;
-    }
-
-    int mirrorMode = MIRROR_MODE_AUTO;
-    if ((err = parcel->readInt32(&mirrorMode)) != OK) {
-        ALOGE("%s: Failed to read mirroring mode from parcel", __FUNCTION__);
-        return err;
-    }
-
-    int useReadoutTimestamp = 0;
-    if ((err = parcel->readInt32(&useReadoutTimestamp)) != OK) {
-        ALOGE("%s: Failed to read useReadoutTimestamp flag from parcel", __FUNCTION__);
-        return err;
-    }
-
     mRotation = rotation;
     mSurfaceSetID = setID;
     mSurfaceType = surfaceType;
@@ -242,33 +173,24 @@ status_t OutputConfiguration::readFromParcel(const android::Parcel* parcel) {
     mIsDeferred = isDeferred != 0;
     mIsShared = isShared != 0;
     mIsMultiResolution = isMultiResolution != 0;
-    mStreamUseCase = streamUseCase;
-    mTimestampBase = timestampBase;
-    mMirrorMode = mirrorMode;
-    mUseReadoutTimestamp = useReadoutTimestamp != 0;
     for (auto& surface : surfaceShims) {
         ALOGV("%s: OutputConfiguration: %p, name %s", __FUNCTION__,
                 surface.graphicBufferProducer.get(),
-                toString8(surface.name).c_str());
+                String8(surface.name).string());
         mGbps.push_back(surface.graphicBufferProducer);
     }
 
     mSensorPixelModesUsed = std::move(sensorPixelModesUsed);
-    mDynamicRangeProfile = dynamicProfile;
-    mColorSpace = colorSpace;
 
     ALOGV("%s: OutputConfiguration: rotation = %d, setId = %d, surfaceType = %d,"
-          " physicalCameraId = %s, isMultiResolution = %d, streamUseCase = %" PRId64
-          ", timestampBase = %d, mirrorMode = %d, useReadoutTimestamp = %d",
-          __FUNCTION__, mRotation, mSurfaceSetID, mSurfaceType,
-          mPhysicalCameraId.c_str(), mIsMultiResolution, mStreamUseCase, timestampBase,
-          mMirrorMode, mUseReadoutTimestamp);
+          " physicalCameraId = %s, isMultiResolution = %d", __FUNCTION__, mRotation,
+          mSurfaceSetID, mSurfaceType, String8(mPhysicalCameraId).string(), mIsMultiResolution);
 
     return err;
 }
 
 OutputConfiguration::OutputConfiguration(sp<IGraphicBufferProducer>& gbp, int rotation,
-        const std::string& physicalId,
+        const String16& physicalId,
         int surfaceSetID, bool isShared) {
     mGbps.push_back(gbp);
     mRotation = rotation;
@@ -277,26 +199,15 @@ OutputConfiguration::OutputConfiguration(sp<IGraphicBufferProducer>& gbp, int ro
     mIsShared = isShared;
     mPhysicalCameraId = physicalId;
     mIsMultiResolution = false;
-    mDynamicRangeProfile = ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_STANDARD;
-    mColorSpace = ANDROID_REQUEST_AVAILABLE_COLOR_SPACE_PROFILES_MAP_UNSPECIFIED;
-    mStreamUseCase = ANDROID_SCALER_AVAILABLE_STREAM_USE_CASES_DEFAULT;
-    mTimestampBase = TIMESTAMP_BASE_DEFAULT;
-    mMirrorMode = MIRROR_MODE_AUTO;
-    mUseReadoutTimestamp = false;
 }
 
 OutputConfiguration::OutputConfiguration(
         const std::vector<sp<IGraphicBufferProducer>>& gbps,
-    int rotation, const std::string& physicalCameraId, int surfaceSetID,  int surfaceType,
+    int rotation, const String16& physicalCameraId, int surfaceSetID,  int surfaceType,
     int width, int height, bool isShared)
   : mGbps(gbps), mRotation(rotation), mSurfaceSetID(surfaceSetID), mSurfaceType(surfaceType),
     mWidth(width), mHeight(height), mIsDeferred(false), mIsShared(isShared),
-    mPhysicalCameraId(physicalCameraId), mIsMultiResolution(false),
-    mDynamicRangeProfile(ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_STANDARD),
-    mColorSpace(ANDROID_REQUEST_AVAILABLE_COLOR_SPACE_PROFILES_MAP_UNSPECIFIED),
-    mStreamUseCase(ANDROID_SCALER_AVAILABLE_STREAM_USE_CASES_DEFAULT),
-    mTimestampBase(TIMESTAMP_BASE_DEFAULT),
-    mMirrorMode(MIRROR_MODE_AUTO), mUseReadoutTimestamp(false) { }
+    mPhysicalCameraId(physicalCameraId), mIsMultiResolution(false) { }
 
 status_t OutputConfiguration::writeToParcel(android::Parcel* parcel) const {
 
@@ -334,32 +245,13 @@ status_t OutputConfiguration::writeToParcel(android::Parcel* parcel) const {
     err = parcel->writeParcelableVector(surfaceShims);
     if (err != OK) return err;
 
-    String16 physicalCameraId = toString16(mPhysicalCameraId);
-    err = parcel->writeString16(physicalCameraId);
+    err = parcel->writeString16(mPhysicalCameraId);
     if (err != OK) return err;
 
     err = parcel->writeInt32(mIsMultiResolution ? 1 : 0);
     if (err != OK) return err;
 
     err = parcel->writeParcelableVector(mSensorPixelModesUsed);
-    if (err != OK) return err;
-
-    err = parcel->writeInt64(mDynamicRangeProfile);
-    if (err != OK) return err;
-
-    err = parcel->writeInt32(mColorSpace);
-    if (err != OK) return err;
-
-    err = parcel->writeInt64(mStreamUseCase);
-    if (err != OK) return err;
-
-    err = parcel->writeInt32(mTimestampBase);
-    if (err != OK) return err;
-
-    err = parcel->writeInt32(mMirrorMode);
-    if (err != OK) return err;
-
-    err = parcel->writeInt32(mUseReadoutTimestamp ? 1 : 0);
     if (err != OK) return err;
 
     return OK;

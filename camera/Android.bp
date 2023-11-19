@@ -13,7 +13,6 @@
 // limitations under the License.
 
 package {
-    default_team: "trendy_team_camera_framework",
     default_applicable_licenses: ["frameworks_av_camera_license"],
 }
 
@@ -44,32 +43,8 @@ license {
     ],
 }
 
-aconfig_declarations {
-    name: "camera_platform_flags",
-    package: "com.android.internal.camera.flags",
-    container: "system",
-    srcs: ["camera_platform.aconfig"],
-}
-
-cc_aconfig_library {
-    name: "camera_platform_flags_c_lib",
-    aconfig_declarations: "camera_platform_flags",
-    host_supported: true,
-}
-
-java_aconfig_library {
-    name: "camera_platform_flags_java_lib",
-    aconfig_declarations: "camera_platform_flags",
-}
-
-cc_library_headers {
-    name: "camera_headers",
-    export_include_dirs: ["include"],
-}
-
-cc_library {
+cc_library_shared {
     name: "libcamera_client",
-    defaults: ["camera_parameter_library_defaults"],
 
     aidl: {
         export_aidl_headers: true,
@@ -88,6 +63,7 @@ cc_library {
         // Source for camera interface parcelables, and manually-written interfaces
         "Camera.cpp",
         "CameraMetadata.cpp",
+        "CameraParameters.cpp",
         "CaptureResult.cpp",
         "CameraParameters2.cpp",
         "CameraSessionStats.cpp",
@@ -105,7 +81,6 @@ cc_library {
     ],
 
     shared_libs: [
-        "camera_platform_flags_c_lib",
         "libbase",
         "libcutils",
         "libutils",
@@ -114,7 +89,6 @@ cc_library {
         "libgui",
         "libcamera_metadata",
         "libnativewindow",
-        "lib-platform-compat-native-api",
     ],
 
     include_dirs: [
@@ -122,14 +96,10 @@ cc_library {
         "frameworks/native/include/media/openmax",
     ],
     export_include_dirs: [
-        "include",
-        "include/camera",
+         "include",
+         "include/camera"
     ],
-    export_shared_lib_headers: [
-        "libcamera_metadata",
-        "libnativewindow",
-        "libgui",
-    ],
+    export_shared_lib_headers: ["libcamera_metadata", "libnativewindow", "libgui"],
 
     cflags: [
         "-Werror",
@@ -139,54 +109,18 @@ cc_library {
 
 }
 
-cc_library_host_static {
-    name: "libcamera_client_host",
-
-    srcs: [
-        "CameraMetadata.cpp",
-        "VendorTagDescriptor.cpp",
-    ],
-
-    shared_libs: [
-        "libbase",
-        "libcamera_metadata",
-    ],
-
-    include_dirs: [
-        "system/media/private/camera/include",
-        "frameworks/native/include/media/openmax",
-    ],
-
-    export_include_dirs: [
-        "include",
-        "include/camera",
-    ],
-}
-
-cc_library_static {
-    name: "libcamera_parameters",
-
-    export_include_dirs: [
-        "include",
-    ],
-    srcs: ["CameraParameters.cpp"],
-
-}
-
 // AIDL interface between camera clients and the camera service.
 filegroup {
     name: "libcamera_client_aidl",
     srcs: [
-        "aidl/android/hardware/CameraExtensionSessionStats.aidl",
         "aidl/android/hardware/ICameraService.aidl",
-        "aidl/android/hardware/CameraIdRemapping.aidl",
         "aidl/android/hardware/ICameraServiceListener.aidl",
         "aidl/android/hardware/ICameraServiceProxy.aidl",
         "aidl/android/hardware/camera2/ICameraDeviceCallbacks.aidl",
         "aidl/android/hardware/camera2/ICameraDeviceUser.aidl",
+        "aidl/android/hardware/camera2/ICameraOfflineSession.aidl",
         "aidl/android/hardware/camera2/ICameraInjectionCallback.aidl",
         "aidl/android/hardware/camera2/ICameraInjectionSession.aidl",
-        "aidl/android/hardware/camera2/ICameraOfflineSession.aidl",
     ],
     path: "aidl",
 }

@@ -14,19 +14,15 @@
  * limitations under the License.
  */
 
-#include <vector>
-#include "system/window.h"
 #define LOG_TAG "Camera3-Stream"
 #define ATRACE_TAG ATRACE_TAG_CAMERA
 //#define LOG_NDEBUG 0
 
 #include <utils/Log.h>
 #include <utils/Trace.h>
-#include <camera/StringUtils.h>
 #include "device3/Camera3Stream.h"
 #include "device3/StatusTracker.h"
 #include "utils/TraceHFR.h"
-#include "ui/GraphicBufferMapper.h"
 
 #include <cutils/properties.h>
 
@@ -53,15 +49,13 @@ Camera3Stream::Camera3Stream(int id,
         camera_stream_type type,
         uint32_t width, uint32_t height, size_t maxSize, int format,
         android_dataspace dataSpace, camera_stream_rotation_t rotation,
-        const std::string& physicalCameraId,
+        const String8& physicalCameraId,
         const std::unordered_set<int32_t> &sensorPixelModesUsed,
-        int setId, bool isMultiResolution, int64_t dynamicRangeProfile,
-        int64_t streamUseCase, bool deviceTimeBaseIsRealtime, int timestampBase,
-        int32_t colorSpace) :
+        int setId, bool isMultiResolution) :
     camera_stream(),
     mId(id),
     mSetId(setId),
-    mName(fmt::sprintf("Camera3Stream[%d]", id)),
+    mName(String8::format("Camera3Stream[%d]", id)),
     mMaxSize(maxSize),
     mState(STATE_CONSTRUCTED),
     mStatusId(StatusTracker::NO_STATUS_ID),
@@ -82,9 +76,7 @@ Camera3Stream::Camera3Stream(int id,
     mOriginalDataSpace(dataSpace),
     mPhysicalCameraId(physicalCameraId),
     mLastTimestamp(0),
-    mIsMultiResolution(isMultiResolution),
-    mDeviceTimeBaseIsRealtime(deviceTimeBaseIsRealtime),
-    mTimestampBase(timestampBase) {
+    mIsMultiResolution(isMultiResolution) {
 
     camera_stream::stream_type = type;
     camera_stream::width = width;
@@ -93,11 +85,8 @@ Camera3Stream::Camera3Stream(int id,
     camera_stream::data_space = dataSpace;
     camera_stream::rotation = rotation;
     camera_stream::max_buffers = 0;
-    camera_stream::physical_camera_id = mPhysicalCameraId;
+    camera_stream::physical_camera_id = mPhysicalCameraId.string();
     camera_stream::sensor_pixel_modes_used = sensorPixelModesUsed;
-    camera_stream::dynamic_range_profile = dynamicRangeProfile;
-    camera_stream::use_case = streamUseCase;
-    camera_stream::color_space = colorSpace;
 
     if ((format == HAL_PIXEL_FORMAT_BLOB || format == HAL_PIXEL_FORMAT_RAW_OPAQUE) &&
             maxSize == 0) {
@@ -138,10 +127,6 @@ android_dataspace Camera3Stream::getDataSpace() const {
     return camera_stream::data_space;
 }
 
-int32_t Camera3Stream::getColorSpace() const {
-    return camera_stream::color_space;
-}
-
 uint64_t Camera3Stream::getUsage() const {
     return mUsage;
 }
@@ -162,10 +147,6 @@ int Camera3Stream::getOriginalFormat() const {
     return mOriginalFormat;
 }
 
-int64_t Camera3Stream::getDynamicRangeProfile() const {
-    return camera_stream::dynamic_range_profile;
-}
-
 void Camera3Stream::setDataSpaceOverride(bool dataSpaceOverridden) {
     mDataSpaceOverridden = dataSpaceOverridden;
 }
@@ -178,24 +159,12 @@ android_dataspace Camera3Stream::getOriginalDataSpace() const {
     return mOriginalDataSpace;
 }
 
-const std::string& Camera3Stream::physicalCameraId() const {
+const String8& Camera3Stream::physicalCameraId() const {
     return mPhysicalCameraId;
 }
 
 int Camera3Stream::getMaxHalBuffers() const {
     return camera_stream::max_buffers;
-}
-
-int64_t Camera3Stream::getStreamUseCase() const {
-    return camera_stream::use_case;
-}
-
-int Camera3Stream::getTimestampBase() const {
-    return mTimestampBase;
-}
-
-bool Camera3Stream::isDeviceTimeBaseRealtime() const {
-    return mDeviceTimeBaseIsRealtime;
 }
 
 void Camera3Stream::setOfflineProcessingSupport(bool support) {
@@ -377,7 +346,7 @@ status_t Camera3Stream::finishConfiguration(/*out*/bool* streamReconfigured) {
     sp<StatusTracker> statusTracker = mStatusTracker.promote();
     if (statusTracker != 0 && mStatusId == StatusTracker::NO_STATUS_ID) {
         std::string name = std::string("Stream ") + std::to_string(mId);
-        mStatusId = statusTracker->addComponent(name);
+        mStatusId = statusTracker->addComponent(name.c_str());
     }
 
     // Check if the stream configuration is unchanged, and skip reallocation if
@@ -588,8 +557,7 @@ status_t Camera3Stream::cancelPrepareLocked() {
     for (size_t i = 0; i < mPreparedBufferIdx; i++) {
         mPreparedBuffers.editItemAt(i).release_fence = -1;
         mPreparedBuffers.editItemAt(i).status = CAMERA_BUFFER_STATUS_ERROR;
-        returnBufferLocked(mPreparedBuffers[i], /*timestamp*/0, /*readoutTimestamp*/0,
-                /*transform*/ -1);
+        returnBufferLocked(mPreparedBuffers[i], 0, /*transform*/ -1);
     }
     mPreparedBuffers.clear();
     mPreparedBufferIdx = 0;
@@ -672,19 +640,11 @@ status_t Camera3Stream::getBuffer(camera_stream_buffer *buffer,
         }
     }
 
-    // Wait for new buffer returned back if we are running into the limit. There
-    // are 2 limits:
-    // 1. The number of HAL buffers is greater than max_buffers
-    // 2. The number of HAL buffers + cached buffers is greater than max_buffers
-    //    + maxCachedBuffers
+    // Wait for new buffer returned back if we are running into the limit.
     size_t numOutstandingBuffers = getHandoutOutputBufferCountLocked();
-    size_t numCachedBuffers = getCachedOutputBufferCountLocked();
-    size_t maxNumCachedBuffers = getMaxCachedOutputBuffersLocked();
-    while (numOutstandingBuffers == camera_stream::max_buffers ||
-            numOutstandingBuffers + numCachedBuffers ==
-            camera_stream::max_buffers + maxNumCachedBuffers) {
-        ALOGV("%s: Already dequeued max output buffers (%d(+%zu)), wait for next returned one.",
-                        __FUNCTION__, camera_stream::max_buffers, maxNumCachedBuffers);
+    if (numOutstandingBuffers == camera_stream::max_buffers) {
+        ALOGV("%s: Already dequeued max output buffers (%d), wait for next returned one.",
+                        __FUNCTION__, camera_stream::max_buffers);
         nsecs_t waitStart = systemTime(SYSTEM_TIME_MONOTONIC);
         if (waitBufferTimeout < kWaitForBufferDuration) {
             waitBufferTimeout = kWaitForBufferDuration;
@@ -702,16 +662,12 @@ status_t Camera3Stream::getBuffer(camera_stream_buffer *buffer,
         }
 
         size_t updatedNumOutstandingBuffers = getHandoutOutputBufferCountLocked();
-        size_t updatedNumCachedBuffers = getCachedOutputBufferCountLocked();
-        if (updatedNumOutstandingBuffers >= numOutstandingBuffers &&
-                updatedNumCachedBuffers == numCachedBuffers) {
-            ALOGE("%s: outstanding buffer count goes from %zu to %zu, "
+        if (updatedNumOutstandingBuffers >= numOutstandingBuffers) {
+            ALOGE("%s: outsanding buffer count goes from %zu to %zu, "
                     "getBuffer(s) call must not run in parallel!", __FUNCTION__,
                     numOutstandingBuffers, updatedNumOutstandingBuffers);
             return INVALID_OPERATION;
         }
-        numOutstandingBuffers = updatedNumOutstandingBuffers;
-        numCachedBuffers = updatedNumCachedBuffers;
     }
 
     res = getBufferLocked(buffer, surface_ids);
@@ -757,7 +713,7 @@ void Camera3Stream::removeOutstandingBuffer(const camera_stream_buffer &buffer) 
 }
 
 status_t Camera3Stream::returnBuffer(const camera_stream_buffer &buffer,
-        nsecs_t timestamp, nsecs_t readoutTimestamp, bool timestampIncreasing,
+        nsecs_t timestamp, bool timestampIncreasing,
          const std::vector<size_t>& surface_ids, uint64_t frameNumber, int32_t transform) {
     ATRACE_HFR_CALL();
     Mutex::Autolock l(mLock);
@@ -772,8 +728,7 @@ status_t Camera3Stream::returnBuffer(const camera_stream_buffer &buffer,
 
     // Buffer status may be changed, so make a copy of the stream_buffer struct.
     camera_stream_buffer b = buffer;
-    if (timestampIncreasing && timestamp != 0 && timestamp <= mLastTimestamp
-            && b.status != CAMERA_BUFFER_STATUS_ERROR) {
+    if (timestampIncreasing && timestamp != 0 && timestamp <= mLastTimestamp) {
         ALOGE("%s: Stream %d: timestamp %" PRId64 " is not increasing. Prev timestamp %" PRId64,
                 __FUNCTION__, mId, timestamp, mLastTimestamp);
         b.status = CAMERA_BUFFER_STATUS_ERROR;
@@ -788,7 +743,7 @@ status_t Camera3Stream::returnBuffer(const camera_stream_buffer &buffer,
      *
      * Do this for getBuffer as well.
      */
-    status_t res = returnBufferLocked(b, timestamp, readoutTimestamp, transform, surface_ids);
+    status_t res = returnBufferLocked(b, timestamp, transform, surface_ids);
     if (res == OK) {
         fireBufferListenersLocked(b, /*acquired*/false, /*output*/true, timestamp, frameNumber);
     }
@@ -957,8 +912,9 @@ status_t Camera3Stream::disconnect() {
     }
 }
 
-void Camera3Stream::dump(int fd, [[maybe_unused]] const Vector<String16> &args) const
+void Camera3Stream::dump(int fd, const Vector<String16> &args) const
 {
+    (void)args;
     mBufferLimitLatency.dump(fd,
             "      Latency histogram for wait on max_buffers");
 }
@@ -969,8 +925,13 @@ status_t Camera3Stream::getBufferLocked(camera_stream_buffer *,
     return INVALID_OPERATION;
 }
 
+status_t Camera3Stream::getBuffersLocked(std::vector<OutstandingBuffer>*) {
+    ALOGE("%s: This type of stream does not support output", __FUNCTION__);
+    return INVALID_OPERATION;
+}
+
 status_t Camera3Stream::returnBufferLocked(const camera_stream_buffer &,
-                                           nsecs_t, nsecs_t, int32_t, const std::vector<size_t>&) {
+                                           nsecs_t, int32_t, const std::vector<size_t>&) {
     ALOGE("%s: This type of stream does not support output", __FUNCTION__);
     return INVALID_OPERATION;
 }
@@ -1042,51 +1003,79 @@ void Camera3Stream::setBufferFreedListener(
     mBufferFreedListener = listener;
 }
 
-void Camera3Stream::queueHDRMetadata(buffer_handle_t buffer, sp<ANativeWindow>& anw,
-        int64_t dynamicRangeProfile) {
-    auto& mapper = GraphicBufferMapper::get();
-    switch (dynamicRangeProfile) {
-        case ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_HDR10: {
-            std::optional<ui::Smpte2086> smpte2086;
-            auto res = mapper.getSmpte2086(buffer, &smpte2086);
-            if ((res == OK) && smpte2086.has_value()) {
-                const auto& metaValue = smpte2086.value();
-                android_smpte2086_metadata meta = {
-                    .displayPrimaryRed.x = metaValue.primaryRed.x,
-                    .displayPrimaryRed.y = metaValue.primaryRed.y,
-                    .displayPrimaryGreen.x = metaValue.primaryGreen.x,
-                    .displayPrimaryGreen.y = metaValue.primaryGreen.y,
-                    .displayPrimaryBlue.x = metaValue.primaryBlue.x,
-                    .displayPrimaryBlue.y = metaValue.primaryBlue.y,
-                    .whitePoint.x = metaValue.whitePoint.x,
-                    .whitePoint.y = metaValue.whitePoint.y,
-                    .maxLuminance = metaValue.maxLuminance,
-                    .minLuminance = metaValue.minLuminance};
-                native_window_set_buffers_smpte2086_metadata(anw.get(), &meta);
-            } else {
-                ALOGE("%s Couldn't retrieve Smpte2086 metadata %s (%d)",
-                        __FUNCTION__, strerror(-res), res);
-            }
-            break;
-        }
-        case ANDROID_REQUEST_AVAILABLE_DYNAMIC_RANGE_PROFILES_MAP_HDR10_PLUS: {
-            std::optional<std::vector<uint8_t>> smpte2094_40;
-            auto res = mapper.getSmpte2094_40(buffer, &smpte2094_40);
-            if ((res == OK) && smpte2094_40.has_value()) {
-                native_window_set_buffers_hdr10_plus_metadata(anw.get(),
-                        smpte2094_40.value().size(), smpte2094_40.value().data());
-            } else {
-                ALOGE("%s Couldn't retrieve Smpte2094_40 metadata %s (%d)",
-                        __FUNCTION__, strerror(-res), res);
-            }
-            break;
-        }
-        default:
-            // No-op
-            break;
-    }
-}
+status_t Camera3Stream::getBuffers(std::vector<OutstandingBuffer>* buffers,
+        nsecs_t waitBufferTimeout) {
+    ATRACE_CALL();
+    Mutex::Autolock l(mLock);
+    status_t res = OK;
 
+    if (buffers == nullptr) {
+        ALOGI("%s: buffers must not be null!", __FUNCTION__);
+        return BAD_VALUE;
+    }
+
+    size_t numBuffersRequested = buffers->size();
+    if (numBuffersRequested == 0) {
+        ALOGE("%s: 0 buffers are requested!", __FUNCTION__);
+        return BAD_VALUE;
+    }
+
+    // This function should be only called when the stream is configured already.
+    if (mState != STATE_CONFIGURED) {
+        ALOGE("%s: Stream %d: Can't get buffers if stream is not in CONFIGURED state %d",
+                __FUNCTION__, mId, mState);
+        if (mState == STATE_ABANDONED) {
+            return DEAD_OBJECT;
+        } else {
+            return INVALID_OPERATION;
+        }
+    }
+
+    size_t numOutstandingBuffers = getHandoutOutputBufferCountLocked();
+    // Wait for new buffer returned back if we are running into the limit.
+    while (numOutstandingBuffers + numBuffersRequested > camera_stream::max_buffers) {
+        ALOGV("%s: Already dequeued %zu output buffers and requesting %zu (max is %d), waiting.",
+                __FUNCTION__, numOutstandingBuffers, numBuffersRequested,
+                camera_stream::max_buffers);
+        nsecs_t waitStart = systemTime(SYSTEM_TIME_MONOTONIC);
+        if (waitBufferTimeout < kWaitForBufferDuration) {
+            waitBufferTimeout = kWaitForBufferDuration;
+        }
+        res = mOutputBufferReturnedSignal.waitRelative(mLock, waitBufferTimeout);
+        nsecs_t waitEnd = systemTime(SYSTEM_TIME_MONOTONIC);
+        mBufferLimitLatency.add(waitStart, waitEnd);
+        if (res != OK) {
+            if (res == TIMED_OUT) {
+                ALOGE("%s: wait for output buffer return timed out after %lldms (max_buffers %d)",
+                        __FUNCTION__, waitBufferTimeout / 1000000LL,
+                        camera_stream::max_buffers);
+            }
+            return res;
+        }
+        size_t updatedNumOutstandingBuffers = getHandoutOutputBufferCountLocked();
+        if (updatedNumOutstandingBuffers >= numOutstandingBuffers) {
+            ALOGE("%s: outsanding buffer count goes from %zu to %zu, "
+                    "getBuffer(s) call must not run in parallel!", __FUNCTION__,
+                    numOutstandingBuffers, updatedNumOutstandingBuffers);
+            return INVALID_OPERATION;
+        }
+        numOutstandingBuffers = updatedNumOutstandingBuffers;
+    }
+
+    res = getBuffersLocked(buffers);
+    if (res == OK) {
+        for (auto& outstandingBuffer : *buffers) {
+            camera_stream_buffer* buffer = outstandingBuffer.outBuffer;
+            fireBufferListenersLocked(*buffer, /*acquired*/true, /*output*/true);
+            if (buffer->buffer) {
+                Mutex::Autolock l(mOutstandingBuffersLock);
+                mOutstandingBuffers.push_back(*buffer->buffer);
+            }
+        }
+    }
+
+    return res;
+}
 
 }; // namespace camera3
 

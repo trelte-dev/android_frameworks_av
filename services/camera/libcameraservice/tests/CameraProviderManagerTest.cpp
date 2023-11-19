@@ -18,42 +18,24 @@
 #define LOG_TAG "CameraProviderManagerTest"
 
 #include "../common/CameraProviderManager.h"
-#include <aidl/android/hardware/camera/device/BnCameraDevice.h>
-#include <aidl/android/hardware/camera/provider/BnCameraProvider.h>
-#include <android_companion_virtualdevice_flags.h>
-#include <android/binder_auto_utils.h>
-#include <android/binder_ibinder.h>
-#include <android/binder_interface_utils.h>
-#include <android/binder_libbinder.h>
-#include <android/binder_manager.h>
-#include <android/binder_parcel.h>
-#include <android/hardware/camera/device/3.2/ICameraDeviceCallback.h>
-#include <android/hardware/camera/device/3.2/ICameraDeviceSession.h>
 #include <android/hidl/manager/1.0/IServiceManager.h>
 #include <android/hidl/manager/1.0/IServiceNotification.h>
-#include <binder/IServiceManager.h>
+#include <android/hardware/camera/device/3.2/ICameraDeviceCallback.h>
+#include <android/hardware/camera/device/3.2/ICameraDeviceSession.h>
 #include <camera_metadata_hidden.h>
-#include <com_android_internal_camera_flags.h>
-#include <flag_macros.h>
-#include <gmock/gmock.h>
-#include <gtest/gtest.h>
 #include <hidl/HidlBinderSupport.h>
+#include <gtest/gtest.h>
 #include <utility>
 
 using namespace android;
 using namespace android::hardware::camera;
-using ::aidl::android::hardware::camera::provider::ICameraProviderCallback;
-using android::hardware::camera::common::V1_0::CameraMetadataType;
 using android::hardware::camera::common::V1_0::Status;
 using android::hardware::camera::common::V1_0::VendorTag;
 using android::hardware::camera::common::V1_0::VendorTagSection;
+using android::hardware::camera::common::V1_0::CameraMetadataType;
 using android::hardware::camera::device::V3_2::ICameraDeviceCallback;
 using android::hardware::camera::device::V3_2::ICameraDeviceSession;
 using android::hardware::camera::provider::V2_5::DeviceState;
-using ::testing::ElementsAre;
-
-namespace flags = com::android::internal::camera::flags;
-namespace vd_flags = android::companion::virtualdevice::flags;
 
 /**
  * Basic test implementation of a camera ver. 3.2 device interface
@@ -120,57 +102,23 @@ struct TestICameraProvider : virtual public provider::V2_5::ICameraProvider {
     sp<device::V3_2::ICameraDevice> mDeviceInterface;
     hardware::hidl_vec<common::V1_0::VendorTagSection> mVendorTagSections;
 
-    // Whether to call a physical camera unavailable callback upon setCallback
-    bool mHasPhysicalCameraUnavailableCallback;
-    hardware::hidl_string mLogicalCameraId;
-    hardware::hidl_string mUnavailablePhysicalCameraId;
-
     TestICameraProvider(const std::vector<hardware::hidl_string> &devices,
             const hardware::hidl_vec<common::V1_0::VendorTagSection> &vendorSection) :
         mDeviceNames(devices),
         mDeviceInterface(new TestDeviceInterface(devices)),
-        mVendorTagSections (vendorSection),
-        mHasPhysicalCameraUnavailableCallback(false) {}
+        mVendorTagSections (vendorSection) {}
 
     TestICameraProvider(const std::vector<hardware::hidl_string> &devices,
             const hardware::hidl_vec<common::V1_0::VendorTagSection> &vendorSection,
             android::hardware::hidl_vec<uint8_t> chars) :
         mDeviceNames(devices),
         mDeviceInterface(new TestDeviceInterface(devices, chars)),
-        mVendorTagSections (vendorSection),
-        mHasPhysicalCameraUnavailableCallback(false) {}
-
-    TestICameraProvider(const std::vector<hardware::hidl_string> &devices,
-            const hardware::hidl_vec<common::V1_0::VendorTagSection> &vendorSection,
-            android::hardware::hidl_vec<uint8_t> chars,
-            const hardware::hidl_string& logicalCameraId,
-            const hardware::hidl_string& unavailablePhysicalCameraId) :
-        mDeviceNames(devices),
-        mDeviceInterface(new TestDeviceInterface(devices, chars)),
-        mVendorTagSections (vendorSection),
-        mHasPhysicalCameraUnavailableCallback(true),
-        mLogicalCameraId(logicalCameraId),
-        mUnavailablePhysicalCameraId(unavailablePhysicalCameraId) {}
+        mVendorTagSections (vendorSection) {}
 
     virtual hardware::Return<Status> setCallback(
             const sp<provider::V2_4::ICameraProviderCallback>& callbacks) override {
         mCalledCounter[SET_CALLBACK]++;
         mCallbacks = callbacks;
-        if (mHasPhysicalCameraUnavailableCallback) {
-            auto cast26 = provider::V2_6::ICameraProviderCallback::castFrom(callbacks);
-            if (!cast26.isOk()) {
-                ADD_FAILURE() << "Failed to cast ICameraProviderCallback to V2_6";
-            } else {
-                sp<provider::V2_6::ICameraProviderCallback> callback26 = cast26;
-                if (callback26 == nullptr) {
-                    ADD_FAILURE() << "V2_6::ICameraProviderCallback is null after conversion";
-                } else {
-                    callback26->physicalCameraDeviceStatusChange(mLogicalCameraId,
-                            mUnavailablePhysicalCameraId,
-                            android::hardware::camera::common::V1_0::CameraDeviceStatus::NOT_PRESENT);
-                }
-            }
-        }
         return hardware::Return<Status>(Status::OK);
     }
 
@@ -203,8 +151,9 @@ struct TestICameraProvider : virtual public provider::V2_5::ICameraProvider {
     using getCameraDeviceInterface_V1_x_cb = std::function<void(Status status,
             const sp<device::V1_0::ICameraDevice>& device)>;
     virtual hardware::Return<void> getCameraDeviceInterface_V1_x(
-            [[maybe_unused]] const hardware::hidl_string& cameraDeviceName,
+            const hardware::hidl_string& cameraDeviceName,
             getCameraDeviceInterface_V1_x_cb _hidl_cb) override {
+        (void) cameraDeviceName;
         _hidl_cb(Status::OK, nullptr); //TODO: impl. of ver. 1.0 device interface
                                        //      otherwise enumeration will fail.
         return hardware::Void();
@@ -259,127 +208,15 @@ struct TestICameraProvider : virtual public provider::V2_5::ICameraProvider {
     hardware::hidl_bitfield<DeviceState> mCurrentState = 0xFFFFFFFF; // Unlikely to be a real state
 };
 
-struct TestAidlCameraDevice : public aidl::android::hardware::camera::device::BnCameraDevice {
-    ::ndk::ScopedAStatus getCameraCharacteristics(
-            ::aidl::android::hardware::camera::device::CameraMetadata*) override {
-        return ndk::ScopedAStatus::ok();
-    }
-    ::ndk::ScopedAStatus getPhysicalCameraCharacteristics(
-            const std::string&,
-            ::aidl::android::hardware::camera::device::CameraMetadata*) override {
-        return ndk::ScopedAStatus::ok();
-    }
-    ::ndk::ScopedAStatus getResourceCost(
-            ::aidl::android::hardware::camera::common::CameraResourceCost* aidl_return) override {
-        auto cost = ::aidl::android::hardware::camera::common::CameraResourceCost();
-        aidl_return->resourceCost = 100;
-        return ndk::ScopedAStatus::ok();
-    }
-    ::ndk::ScopedAStatus isStreamCombinationSupported(
-            const ::aidl::android::hardware::camera::device::StreamConfiguration&, bool*) override {
-        return ndk::ScopedAStatus::ok();
-    }
-    ::ndk::ScopedAStatus
-    open(const std::shared_ptr<::aidl::android::hardware::camera::device::ICameraDeviceCallback>&,
-         std::shared_ptr<::aidl::android::hardware::camera::device::ICameraDeviceSession>*)
-            override {
-        return ndk::ScopedAStatus::ok();
-    }
-    ::ndk::ScopedAStatus openInjectionSession(
-            const std::shared_ptr<
-                    ::aidl::android::hardware::camera::device::ICameraDeviceCallback>&,
-            std::shared_ptr<::aidl::android::hardware::camera::device::ICameraInjectionSession>*)
-            override {
-        return ndk::ScopedAStatus::ok();
-    }
-    ::ndk::ScopedAStatus setTorchMode(bool) override { return ndk::ScopedAStatus::ok(); }
-    ::ndk::ScopedAStatus turnOnTorchWithStrengthLevel(int32_t) override {
-        return ndk::ScopedAStatus::ok();
-    }
-    ::ndk::ScopedAStatus getTorchStrengthLevel(int32_t*) override {
-        return ndk::ScopedAStatus::ok();
-    }
-    ::ndk::ScopedAStatus constructDefaultRequestSettings(
-            ::aidl::android::hardware::camera::device::RequestTemplate,
-            ::aidl::android::hardware::camera::device::CameraMetadata*) override {
-        return ndk::ScopedAStatus::ok();
-    }
-    ::ndk::ScopedAStatus isStreamCombinationWithSettingsSupported(
-            const ::aidl::android::hardware::camera::device::StreamConfiguration&,
-            bool*) override {
-        return ndk::ScopedAStatus::ok();
-    }
-
-    ::ndk::ScopedAStatus getSessionCharacteristics(
-        const ::aidl::android::hardware::camera::device::StreamConfiguration&,
-        ::aidl::android::hardware::camera::device::CameraMetadata*) override {
-        return ndk::ScopedAStatus::ok();
-    }
-};
-
 /**
- * Basic test implementation of a AIDL camera provider
- */
-class TestAidlICameraProvider : public aidl::android::hardware::camera::provider::BnCameraProvider {
-  public:
-    std::shared_ptr<ICameraProviderCallback> mCallback;
-    std::vector<std::string> mDeviceNames;
-
-    TestAidlICameraProvider(const std::vector<std::string>& deviceNames) {
-        mDeviceNames = deviceNames;
-    }
-
-    ::ndk::ScopedAStatus setCallback(
-            const std::shared_ptr<
-                    ::aidl::android::hardware::camera::provider::ICameraProviderCallback>& callback)
-            override {
-        mCallback = callback;
-        return ndk::ScopedAStatus::ok();
-    }
-    ::ndk::ScopedAStatus getVendorTags(
-            std::vector<::aidl::android::hardware::camera::common::VendorTagSection>*) override {
-        return ndk::ScopedAStatus::ok();
-    }
-    ::ndk::ScopedAStatus getCameraIdList(std::vector<std::string>* camera_list) override {
-        ALOGW("getCameraIdList");
-        for (size_t i = 0; i < mDeviceNames.size(); i++) {
-            camera_list->push_back(mDeviceNames.at(i));
-        }
-        return ndk::ScopedAStatus::ok();
-    }
-    ::ndk::ScopedAStatus getCameraDeviceInterface(
-            const std::string&,
-            std::shared_ptr<::aidl::android::hardware::camera::device::ICameraDevice>* device)
-            override {
-        *device = ndk::SharedRefBase::make<TestAidlCameraDevice>();
-        return ndk::ScopedAStatus::ok();
-    }
-    ::ndk::ScopedAStatus notifyDeviceStateChange(int64_t) override {
-        return ndk::ScopedAStatus::ok();
-    }
-    ::ndk::ScopedAStatus getConcurrentCameraIds(
-            std::vector<
-                    ::aidl::android::hardware::camera::provider::ConcurrentCameraIdCombination>*)
-            override {
-        return ndk::ScopedAStatus::ok();
-    }
-    ::ndk::ScopedAStatus isConcurrentStreamCombinationSupported(
-            const std::vector<
-                    ::aidl::android::hardware::camera::provider::CameraIdAndStreamCombination>&,
-            bool*) override {
-        return ndk::ScopedAStatus::ok();
-    }
-};
-
-/**
- * Simple test version of HidlServiceInteractionProxy, to use to inject onRegistered calls to the
+ * Simple test version of the interaction proxy, to use to inject onRegistered calls to the
  * CameraProviderManager
  */
-struct TestHidlInteractionProxy : public CameraProviderManager::HidlServiceInteractionProxy {
+struct TestInteractionProxy : public CameraProviderManager::ServiceInteractionProxy {
     sp<hidl::manager::V1_0::IServiceNotification> mManagerNotificationInterface;
     sp<TestICameraProvider> mTestCameraProvider;
 
-    TestHidlInteractionProxy() {}
+    TestInteractionProxy() {}
 
     void setProvider(sp<TestICameraProvider> provider) {
         mTestCameraProvider = provider;
@@ -387,11 +224,12 @@ struct TestHidlInteractionProxy : public CameraProviderManager::HidlServiceInter
 
     std::vector<std::string> mLastRequestedServiceNames;
 
-    virtual ~TestHidlInteractionProxy() {}
+    virtual ~TestInteractionProxy() {}
 
     virtual bool registerForNotifications(
-            [[maybe_unused]] const std::string &serviceName,
+            const std::string &serviceName,
             const sp<hidl::manager::V1_0::IServiceNotification> &notification) override {
+        (void) serviceName;
         mManagerNotificationInterface = notification;
         return true;
     }
@@ -424,66 +262,18 @@ struct TestHidlInteractionProxy : public CameraProviderManager::HidlServiceInter
         hardware::hidl_vec<hardware::hidl_string> ret = {"test/0"};
         return ret;
     }
-};
 
-/**
- * Simple test version of AidlServiceInteractionProxy, to use to inject onRegistered calls to the
- * CameraProviderManager
- */
-struct TestAidlInteractionProxy : public CameraProviderManager::AidlServiceInteractionProxy {
-    std::shared_ptr<TestAidlICameraProvider> mTestAidlCameraProvider;
-
-    TestAidlInteractionProxy() {}
-
-    void setProvider(std::shared_ptr<TestAidlICameraProvider> provider) {
-        mTestAidlCameraProvider = provider;
-    }
-
-    std::vector<std::string> mLastRequestedServiceNames;
-
-    virtual ~TestAidlInteractionProxy() {}
-
-    virtual std::shared_ptr<aidl::android::hardware::camera::provider::ICameraProvider>
-            getService(const std::string& serviceName) override {
-        if (!flags::delay_lazy_hal_instantiation()) {
-            return mTestAidlCameraProvider;
-        }
-
-        // If no provider has been given, fail; in reality, getService would
-        // block for HALs that don't start correctly, so we should never use
-        // getService when we don't have a valid HAL running
-        if (mTestAidlCameraProvider == nullptr) {
-            ADD_FAILURE() << __FUNCTION__ << "called with no valid provider;"
-                          << " would block indefinitely";
-            // Real getService would block, but that's bad in unit tests. So
-            // just record an error and return nullptr
-            return nullptr;
-        }
-        mLastRequestedServiceNames.push_back(serviceName);
-        return mTestAidlCameraProvider;
-    }
-
-    virtual std::shared_ptr<aidl::android::hardware::camera::provider::ICameraProvider>
-    tryGetService(const std::string&) override {
-        return mTestAidlCameraProvider;
-    }
 };
 
 struct TestStatusListener : public CameraProviderManager::StatusListener {
-    int mPhysicalCameraStatusChangeCount = 0;
-
     ~TestStatusListener() {}
 
-    void onDeviceStatusChanged(const std::string &,
-            CameraDeviceStatus) override {}
-    void onDeviceStatusChanged(const std::string &, const std::string &,
-            CameraDeviceStatus) override {
-        mPhysicalCameraStatusChangeCount++;
-    }
-    void onTorchStatusChanged(const std::string &,
-            TorchModeStatus) override {}
-    void onTorchStatusChanged(const std::string &,
-            TorchModeStatus, SystemCameraKind) override {}
+    void onDeviceStatusChanged(const String8 &,
+            hardware::camera::common::V1_0::CameraDeviceStatus) override {}
+    void onDeviceStatusChanged(const String8 &, const String8 &,
+            hardware::camera::common::V1_0::CameraDeviceStatus) override {}
+    void onTorchStatusChanged(const String8 &,
+            hardware::camera::common::V1_0::TorchModeStatus) override {}
     void onNewProviderRegistered() override {}
 };
 
@@ -494,7 +284,7 @@ TEST(CameraProviderManagerTest, InitializeDynamicDepthTest) {
     status_t res;
     sp<CameraProviderManager> providerManager = new CameraProviderManager();
     sp<TestStatusListener> statusListener = new TestStatusListener();
-    TestHidlInteractionProxy serviceProxy;
+    TestInteractionProxy serviceProxy;
 
     android::hardware::hidl_vec<uint8_t> chars;
     CameraMetadata meta;
@@ -542,7 +332,7 @@ TEST(CameraProviderManagerTest, InitializeTest) {
     status_t res;
     sp<CameraProviderManager> providerManager = new CameraProviderManager();
     sp<TestStatusListener> statusListener = new TestStatusListener();
-    TestHidlInteractionProxy serviceProxy;
+    TestInteractionProxy serviceProxy;
     sp<TestICameraProvider> provider =  new TestICameraProvider(deviceNames,
             vendorSection);
     serviceProxy.setProvider(provider);
@@ -592,7 +382,7 @@ TEST(CameraProviderManagerTest, MultipleVendorTagTest) {
 
     sp<CameraProviderManager> providerManager = new CameraProviderManager();
     sp<TestStatusListener> statusListener = new TestStatusListener();
-    TestHidlInteractionProxy serviceProxy;
+    TestInteractionProxy serviceProxy;
 
     sp<TestICameraProvider> provider =  new TestICameraProvider(deviceNames,
             vendorSection);
@@ -728,7 +518,7 @@ TEST(CameraProviderManagerTest, NotifyStateChangeTest) {
     status_t res;
     sp<CameraProviderManager> providerManager = new CameraProviderManager();
     sp<TestStatusListener> statusListener = new TestStatusListener();
-    TestHidlInteractionProxy serviceProxy;
+    TestInteractionProxy serviceProxy;
     sp<TestICameraProvider> provider =  new TestICameraProvider(deviceNames,
             vendorSection);
     serviceProxy.setProvider(provider);
@@ -762,7 +552,7 @@ TEST(CameraProviderManagerTest, BadHalStartupTest) {
 
     sp<CameraProviderManager> providerManager = new CameraProviderManager();
     sp<TestStatusListener> statusListener = new TestStatusListener();
-    TestHidlInteractionProxy serviceProxy;
+    TestInteractionProxy serviceProxy;
     sp<TestICameraProvider> provider =  new TestICameraProvider(deviceNames,
             vendorSection);
 
@@ -811,7 +601,7 @@ TEST(CameraProviderManagerTest, BinderDeathRegistrationRaceTest) {
 
     sp<CameraProviderManager> providerManager = new CameraProviderManager();
     sp<TestStatusListener> statusListener = new TestStatusListener();
-    TestHidlInteractionProxy serviceProxy;
+    TestInteractionProxy serviceProxy;
     sp<TestICameraProvider> provider =  new TestICameraProvider(deviceNames,
             vendorSection);
 
@@ -841,97 +631,4 @@ TEST(CameraProviderManagerTest, BinderDeathRegistrationRaceTest) {
     auto deviceCount = static_cast<unsigned> (providerManager->getCameraCount().second);
     ASSERT_EQ(deviceCount, deviceNames.size()) <<
             "Unexpected amount of camera devices";
-}
-
-// Test that CameraProviderManager does not trigger
-// onDeviceStatusChanged(NOT_PRESENT) for physical camera before initialize()
-// returns.
-TEST(CameraProviderManagerTest, PhysicalCameraAvailabilityCallbackRaceTest) {
-    std::vector<hardware::hidl_string> deviceNames;
-    deviceNames.push_back("device@3.2/test/0");
-    hardware::hidl_vec<common::V1_0::VendorTagSection> vendorSection;
-
-    sp<CameraProviderManager> providerManager = new CameraProviderManager();
-    sp<TestStatusListener> statusListener = new TestStatusListener();
-    TestHidlInteractionProxy serviceProxy;
-
-    android::hardware::hidl_vec<uint8_t> chars;
-    CameraMetadata meta;
-    int32_t charKeys[] = { ANDROID_REQUEST_AVAILABLE_CAPABILITIES };
-    meta.update(ANDROID_REQUEST_AVAILABLE_CHARACTERISTICS_KEYS, charKeys,
-            sizeof(charKeys) / sizeof(charKeys[0]));
-    uint8_t capabilities[] = { ANDROID_REQUEST_AVAILABLE_CAPABILITIES_LOGICAL_MULTI_CAMERA };
-    meta.update(ANDROID_REQUEST_AVAILABLE_CAPABILITIES, capabilities,
-            sizeof(capabilities)/sizeof(capabilities[0]));
-    uint8_t physicalCameraIds[] = { '2', '\0', '3', '\0' };
-    meta.update(ANDROID_LOGICAL_MULTI_CAMERA_PHYSICAL_IDS, physicalCameraIds,
-            sizeof(physicalCameraIds)/sizeof(physicalCameraIds[0]));
-    camera_metadata_t* metaBuffer = const_cast<camera_metadata_t*>(meta.getAndLock());
-    chars.setToExternal(reinterpret_cast<uint8_t*>(metaBuffer),
-            get_camera_metadata_size(metaBuffer));
-
-    sp<TestICameraProvider> provider = new TestICameraProvider(deviceNames,
-            vendorSection, chars, "device@3.2/test/0", "2");
-    serviceProxy.setProvider(provider);
-
-    status_t res = providerManager->initialize(statusListener, &serviceProxy);
-    ASSERT_EQ(res, OK) << "Unable to initialize provider manager";
-
-    ASSERT_EQ(statusListener->mPhysicalCameraStatusChangeCount, 0)
-            << "Unexpected physical camera status change callback upon provider init.";
-
-    std::unordered_map<std::string, std::set<std::string>> unavailablePhysicalIds;
-    auto cameraIds = providerManager->getCameraDeviceIds(&unavailablePhysicalIds);
-    ASSERT_TRUE(unavailablePhysicalIds.count("0") > 0 && unavailablePhysicalIds["0"].count("2") > 0)
-        << "Unavailable physical camera Ids not set properly.";
-}
-TEST_WITH_FLAGS(CameraProviderManagerTest, AidlVirtualCameraProviderDiscovered,
-                REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(vd_flags, virtual_camera_service_discovery))) {
-    sp<CameraProviderManager> providerManager = new CameraProviderManager();
-    sp<TestStatusListener> statusListener = new TestStatusListener();
-    TestAidlInteractionProxy aidlServiceProxy;
-    TestHidlInteractionProxy hidlServiceProxy;
-
-    status_t res = providerManager->initialize(statusListener,
-                                               &hidlServiceProxy, &aidlServiceProxy);
-    ASSERT_EQ(res, OK) << "Unable to initialize provider manager";
-
-    std::vector<std::string> cameraList = {"device@1.1/virtual/123"};
-
-    std::shared_ptr<TestAidlICameraProvider> aidlProvider =
-            ndk::SharedRefBase::make<TestAidlICameraProvider>(cameraList);
-    ndk::SpAIBinder spBinder = aidlProvider->asBinder();
-    AIBinder* aiBinder = spBinder.get();
-    aidlServiceProxy.setProvider(aidlProvider);
-    providerManager->onServiceRegistration(
-            String16("android.hardware.camera.provider.ICameraProvider/virtual/0"),
-            AIBinder_toPlatformBinder(aiBinder));
-
-    std::unordered_map<std::string, std::set<std::string>> unavailableDeviceIds;
-    auto cameraIds = providerManager->getCameraDeviceIds(&unavailableDeviceIds);
-
-    EXPECT_THAT(cameraIds, ElementsAre("123"));
-}
-
-TEST_WITH_FLAGS(CameraProviderManagerTest, AidlVirtualCameraProviderDiscoveredOnInit,
-                REQUIRES_FLAGS_ENABLED(ACONFIG_FLAG(vd_flags, virtual_camera_service_discovery))) {
-    sp<CameraProviderManager> providerManager = new CameraProviderManager();
-    sp<TestStatusListener> statusListener = new TestStatusListener();
-    TestAidlInteractionProxy aidlServiceProxy;
-    TestHidlInteractionProxy hidlServiceProxy;
-
-    std::vector<std::string> cameraList = {"device@1.1/virtual/123"};
-
-    std::shared_ptr<TestAidlICameraProvider> aidlProvider =
-            ndk::SharedRefBase::make<TestAidlICameraProvider>(cameraList);
-    aidlServiceProxy.setProvider(aidlProvider);
-
-    status_t res = providerManager->initialize(statusListener,
-                                               &hidlServiceProxy, &aidlServiceProxy);
-    ASSERT_EQ(res, OK) << "Unable to initialize provider manager";
-
-    std::unordered_map<std::string, std::set<std::string>> unavailableDeviceIds;
-    std::vector<std::string> cameraIds = providerManager->getCameraDeviceIds(&unavailableDeviceIds);
-
-    EXPECT_THAT(cameraIds, ElementsAre("123"));
 }

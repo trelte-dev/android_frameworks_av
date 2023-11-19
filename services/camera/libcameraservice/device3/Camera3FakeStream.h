@@ -52,7 +52,7 @@ class Camera3FakeStream :
 
     virtual void     dump(int fd, const Vector<String16> &args) const;
 
-    status_t         setTransform(int transform, bool mayChangeMirror);
+    status_t         setTransform(int transform);
 
     virtual status_t detachBuffer(sp<GraphicBuffer>* buffer, int* fenceFd);
 
@@ -65,7 +65,7 @@ class Camera3FakeStream :
     /**
      * Query the physical camera id for the output stream.
      */
-    virtual const std::string& getPhysicalCameraId() const override;
+    virtual const String8& getPhysicalCameraId() const override;
 
     /**
      * Return if this output stream is for video encoding.
@@ -100,9 +100,6 @@ class Camera3FakeStream :
 
     virtual status_t setBatchSize(size_t batchSize) override;
 
-    virtual void onMinDurationChanged(nsecs_t /*duration*/, bool /*fixedFps*/) {}
-
-    virtual void setStreamUseCase(int64_t /*streamUseCase*/) {}
   protected:
 
     /**
@@ -111,7 +108,6 @@ class Camera3FakeStream :
     virtual status_t returnBufferCheckedLocked(
             const camera_stream_buffer &buffer,
             nsecs_t timestamp,
-            nsecs_t readoutTimestamp,
             bool output,
             int32_t transform,
             const std::vector<size_t>& surface_ids,
@@ -130,7 +126,7 @@ class Camera3FakeStream :
     static const android_dataspace FAKE_DATASPACE = HAL_DATASPACE_UNKNOWN;
     static const camera_stream_rotation_t FAKE_ROTATION = CAMERA_STREAM_ROTATION_0;
     static const uint64_t FAKE_USAGE = GRALLOC_USAGE_HW_COMPOSER;
-    static const std::string FAKE_ID;
+    static const String8 FAKE_ID;
 
     /**
      * Internal Camera3Stream interface
@@ -139,8 +135,7 @@ class Camera3FakeStream :
             const std::vector<size_t>& surface_ids = std::vector<size_t>());
     virtual status_t returnBufferLocked(
             const camera_stream_buffer &buffer,
-            nsecs_t timestamp, nsecs_t readoutTimestamp, int32_t transform,
-            const std::vector<size_t>& surface_ids);
+            nsecs_t timestamp, int32_t transform, const std::vector<size_t>& surface_ids);
 
     virtual status_t configureQueueLocked();
 

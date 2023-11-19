@@ -22,7 +22,11 @@
 #include "common/Camera2ClientBase.h"
 #include "api1/client2/Parameters.h"
 #include "api1/client2/FrameProcessor.h"
-#include <media/RingBuffer.h>
+//#include "api1/client2/StreamingProcessor.h"
+//#include "api1/client2/JpegProcessor.h"
+//#include "api1/client2/ZslProcessor.h"
+//#include "api1/client2/CaptureSequencer.h"
+//#include "api1/client2/CallbackProcessor.h"
 
 namespace android {
 
@@ -81,20 +85,10 @@ public:
     virtual status_t        setVideoTarget(const sp<IGraphicBufferProducer>& bufferProducer);
     virtual status_t        setAudioRestriction(int mode);
     virtual int32_t         getGlobalAudioRestriction();
-    virtual status_t        setRotateAndCropOverride(uint8_t rotateAndCrop, bool fromHal = false);
-    virtual status_t        setAutoframingOverride(uint8_t autoframingMode);
+    virtual status_t        setRotateAndCropOverride(uint8_t rotateAndCrop);
 
     virtual bool            supportsCameraMute();
     virtual status_t        setCameraMute(bool enabled);
-
-    virtual status_t        setCameraServiceWatchdog(bool enabled);
-
-    virtual void            setStreamUseCaseOverrides(
-                                    const std::vector<int64_t>& useCaseOverrides);
-    virtual void            clearStreamUseCaseOverrides();
-
-    virtual bool            supportsZoomOverride();
-    virtual status_t        setZoomOverride(int32_t zoomOverride);
 
     /**
      * Interface used by CameraService
@@ -102,24 +96,21 @@ public:
 
     Camera2Client(const sp<CameraService>& cameraService,
             const sp<hardware::ICameraClient>& cameraClient,
-            std::shared_ptr<CameraServiceProxyWrapper> cameraServiceProxyWrapper,
-            const std::string& clientPackageName,
-            const std::optional<std::string>& clientFeatureId,
-            const std::string& cameraDeviceId,
+            const String16& clientPackageName,
+            const std::optional<String16>& clientFeatureId,
+            const String8& cameraDeviceId,
             int api1CameraId,
             int cameraFacing,
             int sensorOrientation,
             int clientPid,
             uid_t clientUid,
             int servicePid,
-            bool overrideForPerfClass,
-            bool overrideToPortrait,
-            bool forceSlowJpegMode);
+            bool overrideForPerfClass);
 
     virtual ~Camera2Client();
 
     virtual status_t initialize(sp<CameraProviderManager> manager,
-            const std::string& monitorTags) override;
+            const String8& monitorTags) override;
 
     virtual status_t dump(int fd, const Vector<String16>& args);
 
@@ -244,23 +235,14 @@ private:
     status_t overrideVideoSnapshotSize(Parameters &params);
 
     template<typename TProviderPtr>
-    status_t initializeImpl(TProviderPtr providerPtr, const std::string& monitorTags);
+    status_t initializeImpl(TProviderPtr providerPtr, const String8& monitorTags);
 
     bool isZslEnabledInStillTemplate();
-    // The current rotate & crop mode passed by camera service
-    uint8_t mRotateAndCropMode;
-    // Synchronize access to 'mRotateAndCropMode'
-    mutable Mutex mRotateAndCropLock;
-    // Contains the preview stream transformation that would normally be applied
-    // when the display rotation is 0
-    int mRotateAndCropPreviewTransform;
-    // Flag indicating camera device support for the rotate & crop interface
-    bool mRotateAndCropIsSupported;
 
     mutable Mutex mLatestRequestMutex;
     Condition mLatestRequestSignal;
-    static constexpr size_t kMaxRequestIds = BufferQueueDefs::NUM_BUFFER_SLOTS;
-    RingBuffer<int32_t> mLatestRequestIds, mLatestFailedRequestIds;
+    int32_t mLatestRequestId = -1;
+    int32_t mLatestFailedRequestId = -1;
     status_t waitUntilRequestIdApplied(int32_t requestId, nsecs_t timeout);
     status_t waitUntilCurrentRequestIdLocked();
 };
