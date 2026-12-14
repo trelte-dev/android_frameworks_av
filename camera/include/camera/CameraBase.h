@@ -85,6 +85,12 @@ struct CameraStatus : public android::Parcelable {
      */
     std::vector<String8> unavailablePhysicalIds;
 
+    /**
+     * Client package that opened the camera, empty if unknown.
+     * Kept so the parcel matches android.hardware.CameraStatus.
+     */
+    String8 clientPackage;
+
     virtual status_t writeToParcel(android::Parcel* parcel) const;
     virtual status_t readFromParcel(const android::Parcel* parcel);
 
