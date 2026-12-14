@@ -716,6 +716,7 @@ private:
             bool isCameraPrivacyEnabled();
 
             binder::Status onSensorPrivacyChanged(int32_t toggleType, int32_t sensor, bool enabled);
+            binder::Status onSensorPrivacyStateChanged(int32_t toggleType, int32_t sensor, int32_t state);
 
             // IBinder::DeathRecipient implementation
             virtual void binderDied(const wp<IBinder> &who);

@@ -3728,6 +3728,13 @@ bool CameraService::SensorPrivacyPolicy::isCameraPrivacyEnabled() {
     return mSpm.isToggleSensorPrivacyEnabled(SensorPrivacyManager::TOGGLE_SENSOR_CAMERA);
 }
 
+binder::Status CameraService::SensorPrivacyPolicy::onSensorPrivacyStateChanged(
+        int32_t, int32_t, int32_t) {
+    // Only used for the camera privacy allowlist, which is disabled.
+    // The privacy toggle is handled in onSensorPrivacyChanged.
+    return binder::Status::ok();
+}
+
 binder::Status CameraService::SensorPrivacyPolicy::onSensorPrivacyChanged(
     int toggleType __unused, int sensor __unused, bool enabled) {
     {
